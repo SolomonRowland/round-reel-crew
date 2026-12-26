@@ -1,0 +1,11 @@
+{
+  "name": "round-reel-crew",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Crew logging app for filming multi-group golf events",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8080"
+  }
+}

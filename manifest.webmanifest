@@ -1,0 +1,12 @@
+{
+  "name": "Round Reel Crew",
+  "short_name": "Crew",
+  "description": "Log shots, notes, cameras and audio while filming a golf event.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "icons": []
+}
