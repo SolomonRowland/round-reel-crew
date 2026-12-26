@@ -158,7 +158,7 @@ function scorerBody(ev, group, hole, entries) {
       }).join('')}</div>
     </div>
     <div class="row yards" ${done ? 'hidden' : ''}>
-      <span class="grow"><span class="label">Yards to the pin</span><br><span class="muted small">Optional. From a rangefinder.</span></span>
+      <span class="grow"><span class="label">Yards to pin</span><br><span class="muted small">Optional</span></span>
       <button class="step" data-act="yards" data-d="-1" aria-label="One yard less">-</button>
       <input type="number" inputmode="numeric" min="0" data-field="yards" value="${esc(ui.yards)}" aria-label="Yards to the pin">
       <button class="step" data-act="yards" data-d="1" aria-label="One yard more">+</button>
