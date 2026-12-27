@@ -1,6 +1,6 @@
 {
   "name": "round-reel-crew",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Crew logging app for filming multi-group golf events",

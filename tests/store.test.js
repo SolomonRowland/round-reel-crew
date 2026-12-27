@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, blankEvent, parsePlayers, sampleEvent } from '../js/store.js';
+import { createStore, blankEvent, sampleEvent, normalizeEvent } from '../js/store.js';
+import { segmentsOf } from '../js/formats.js';
 import { makeEntry } from '../js/log.js';
 
 function fakeStorage(initial = {}) {
@@ -52,12 +53,36 @@ test('sample event has four groups of four on two teams', () => {
   for (const g of ev.groups) assert.deepEqual(g.playerIds.map((id) => ev.players.find((p) => p.id === id).team), ['Blue', 'Blue', 'Red', 'Red']);
 });
 
-test('players are read from lines and keep their ids when edited', () => {
-  const first = parsePlayers('Solomon, blue\n\n  John ,BLUE\nDaniel');
-  assert.deepEqual(first.map((p) => [p.name, p.team]), [['Solomon', 'Blue'], ['John', 'Blue'], ['Daniel', '']]);
-  const second = parsePlayers('John, Red\nSolomon, Blue\nMike, Red', first);
-  assert.equal(second[0].id, first[1].id);
-  assert.equal(second[1].id, first[0].id);
-  assert.equal(second[0].team, 'Red');
-  assert.ok(!first.some((p) => p.id === second[2].id));
+test('the sample plays three formats over eighteen holes', () => {
+  const ev = sampleEvent();
+  assert.deepEqual(segmentsOf(ev).map((s) => [s.format, s.from, s.to]), [['scramble', 1, 6], ['altshot', 7, 12], ['match', 13, 18]]);
+  assert.equal(ev.crew.length, 4);
+  assert.ok(ev.tasks.length > 5 && ev.tasks.every((t) => t.done === false));
+});
+
+test('an event saved by the first version still opens', () => {
+  const old = { id: 'e1', name: 'Old', course: '', tees: '', createdAt: 1, holes: [{ n: 1, par: 4, yards: null }, { n: 2, par: 3, yards: null }],
+    players: [{ id: 'a', name: 'A', team: 'Blue' }, { id: 'b', name: 'B', team: 'Red' }], groups: [{ id: 'g', name: 'Group 1', tee: '', playerIds: ['a', 'b'] }] };
+  const storage = fakeStorage({ 'rrc.v1': JSON.stringify({ settings: { appearance: 'dark' }, events: [old], entries: { e1: [] } }) });
+  const s = createStore(storage);
+  const ev = s.event('e1');
+  assert.deepEqual(ev.teams, ['Blue', 'Red']);
+  assert.deepEqual(segmentsOf(ev).map((x) => [x.format, x.from, x.to]), [['match', 1, 2]]);
+  assert.deepEqual([ev.crew, ev.stakes.on, ev.play.count, s.people().length], [[], false, 2, 0]);
+  assert.deepEqual(normalizeEvent(ev), ev, 'normalizing twice changes nothing');
+});
+
+test('people are saved once and reused', () => {
+  const storage = fakeStorage();
+  const s = createStore(storage);
+  const p = s.savePerson({ name: '  Dana  ', type: 'Vendor', phone: '555 0100', email: 'dana@example.com', role: 'Carts' });
+  s.savePerson({ name: 'Al', type: 'nonsense' });
+  assert.deepEqual([p.name, p.type], ['Dana', 'Vendor']);
+  const again = createStore(storage);
+  assert.deepEqual(again.people().map((x) => [x.name, x.type]), [['Al', 'Player'], ['Dana', 'Vendor']]);
+  again.savePerson({ ...p, phone: '555 0199' });
+  assert.equal(again.people().length, 2);
+  assert.equal(again.person(p.id).phone, '555 0199');
+  again.deletePerson(p.id);
+  assert.equal(again.people().length, 1);
 });
