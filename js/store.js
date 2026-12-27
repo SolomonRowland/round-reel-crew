@@ -1,10 +1,12 @@
 // Everything is saved on the phone first, so the app keeps working with no signal.
 import { newId } from './log.js';
+import { DEFAULT_TASKS, PERSON_TYPES, newCustom } from './formats.js';
 
 const KEY = 'rrc.v1';
 
 const DEFAULTS = () => ({
   settings: { appearance: 'light', name: '', device: newId() },
+  people: [],
   events: [],
   entries: {},
 });
@@ -16,6 +18,8 @@ export function createStore(storage) {
     if (raw) {
       const parsed = JSON.parse(raw);
       data = { ...DEFAULTS(), ...parsed, settings: { ...DEFAULTS().settings, ...(parsed.settings || {}) } };
+      data.events = (data.events || []).map(normalizeEvent);
+      data.people = (data.people || []).map(normalizePerson);
     }
   } catch (e) {
     data = DEFAULTS();
@@ -36,8 +40,9 @@ export function createStore(storage) {
     events() { return data.events; },
     event(id) { return data.events.find((e) => e.id === id) || null; },
     saveEvent(event) {
-      const i = data.events.findIndex((e) => e.id === event.id);
-      if (i >= 0) data.events[i] = event; else data.events.push(event);
+      const clean = normalizeEvent(event);
+      const i = data.events.findIndex((e) => e.id === clean.id);
+      if (i >= 0) data.events[i] = clean; else data.events.push(clean);
       if (!data.entries[event.id]) data.entries[event.id] = [];
       return save();
     },
@@ -46,6 +51,16 @@ export function createStore(storage) {
       delete data.entries[id];
       return save();
     },
+    people() { return data.people.slice().sort((a, b) => a.name.localeCompare(b.name)); },
+    person(id) { return data.people.find((p) => p.id === id) || null; },
+    savePerson(person) {
+      const clean = normalizePerson(person);
+      const i = data.people.findIndex((p) => p.id === clean.id);
+      if (i >= 0) data.people[i] = clean; else data.people.push(clean);
+      return save() ? clean : null;
+    },
+    /** Removes someone from the list. Events they were already part of keep their name. */
+    deletePerson(id) { data.people = data.people.filter((p) => p.id !== id); return save(); },
     entries(eventId) { return data.entries[eventId] || []; },
     addEntry(entry) {
       if (!data.entries[entry.eventId]) data.entries[entry.eventId] = [];
@@ -58,24 +73,54 @@ export function createStore(storage) {
   };
 }
 
-export function blankEvent(now = Date.now()) {
-  const holes = [];
-  for (let n = 1; n <= 18; n += 1) holes.push({ n, par: 4, yards: null });
-  return { id: newId(now), name: '', course: '', tees: '', holes, players: [], groups: [], createdAt: now };
+export function normalizePerson(p) {
+  return {
+    id: p.id || newId(),
+    name: String(p.name || '').trim(),
+    type: PERSON_TYPES.includes(p.type) ? p.type : 'Player',
+    phone: String(p.phone || '').trim(),
+    email: String(p.email || '').trim(),
+    role: String(p.role || '').trim(),
+    notes: String(p.notes || '').trim(),
+    me: !!p.me,
+  };
 }
 
-/** Turns "Solomon, Blue" lines into players. Keeps the ids of players whose names did not change. */
-export function parsePlayers(text, existing = []) {
-  const out = [];
-  for (const line of text.split('\n')) {
-    const [rawName, rawTeam] = line.split(',');
-    const name = (rawName || '').trim();
-    if (!name) continue;
-    const team = (rawTeam || '').trim();
-    const old = existing.find((p) => p.name.toLowerCase() === name.toLowerCase() && !out.some((o) => o.id === p.id));
-    out.push({ id: old ? old.id : newId(), name, team: team ? team[0].toUpperCase() + team.slice(1).toLowerCase() : '' });
-  }
+export function defaultTasks(now = Date.now()) {
+  return DEFAULT_TASKS.map(([phase, text, job], i) => ({ id: newId(now + i), phase, text, job, done: false }));
+}
+
+/** Fills in anything an older saved event does not have yet, so every screen can rely on the same shape. */
+export function normalizeEvent(ev) {
+  const holes = ev.holes && ev.holes.length ? ev.holes : blankHoles();
+  const out = {
+    date: '', course: '', tees: '', name: '', createdAt: Date.now(),
+    ...ev,
+    holes,
+    play: { start: 1, count: holes.length, ...(ev.play || {}) },
+    players: (ev.players || []).map((p) => ({ personId: '', team: '', ...p })),
+    groups: (ev.groups || []).map((g) => ({ tee: '', ...g, playerIds: g.playerIds || [] })),
+    crew: ev.crew || [],
+    segments: ev.segments && ev.segments.length ? ev.segments : [{ format: 'match', count: holes.length }],
+    custom: { ...newCustom(), ...(ev.custom || {}) },
+    stakes: { on: false, text: '', ...(ev.stakes || {}) },
+    rules: ev.rules || {},
+    customRules: ev.customRules || [],
+    tasks: ev.tasks || defaultTasks(),
+  };
+  const named = [...new Set(out.players.map((p) => p.team).filter(Boolean))];
+  out.teams = [...new Set([...(ev.teams || []), ...named])];
   return out;
+}
+
+function blankHoles() {
+  const holes = [];
+  for (let n = 1; n <= 18; n += 1) holes.push({ n, par: 4, yards: null });
+  return holes;
+}
+
+export function blankEvent(now = Date.now()) {
+  return normalizeEvent({ id: newId(now), name: '', date: '', course: '', tees: '', holes: blankHoles(), players: [], teams: ['Blue', 'Red'], groups: [], createdAt: now });
 }
 
 /** A ready-made event to try the app with. Hole data for 1 to 7 is Edgebrook's white tees. */
@@ -90,11 +135,17 @@ export function sampleEvent(now = Date.now()) {
   const tees = ['8:00 AM', '8:10 AM', '8:20 AM', '8:30 AM'];
   names.forEach((four, g) => {
     const ids = four.map((name, i) => {
-      const p = { id: newId(now + g * 10 + i), name, team: i < 2 ? 'Blue' : 'Red' };
+      const p = { id: newId(now + g * 10 + i), personId: '', name, team: i < 2 ? 'Blue' : 'Red' };
       ev.players.push(p);
       return p.id;
     });
     ev.groups.push({ id: newId(now + 100 + g), name: 'Group ' + (g + 1), tee: tees[g], playerIds: ids });
   });
-  return ev;
+  // Three formats in one round, Ryder Cup style.
+  ev.segments = [{ format: 'scramble', count: 6, score: 'holes' }, { format: 'altshot', count: 6, score: 'holes' }, { format: 'match', count: 6 }];
+  ev.stakes = { on: true, text: 'Losing team buys lunch' };
+  [['Sam', 'Event lead', ''], ['Riley', 'Scorer', 0], ['Jordan', 'Camera', 0], ['Casey', 'Audio', 0]].forEach(([name, job, g], i) => {
+    ev.crew.push({ id: newId(now + 200 + i), personId: '', name, job, groupId: g === '' ? '' : ev.groups[g].id });
+  });
+  return normalizeEvent(ev);
 }

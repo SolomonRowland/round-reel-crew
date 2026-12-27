@@ -1,6 +1,6 @@
 // Keeps the app opening with no signal. Bump CACHE when any file in SHELL changes.
-const CACHE = 'rrc-0.1';
-const SHELL = ['./', 'index.html', 'css/styles.css', 'js/app.js', 'js/scoring.js', 'js/log.js', 'js/store.js', 'manifest.webmanifest', 'version.json'];
+const CACHE = 'rrc-0.2';
+const SHELL = ['./', 'index.html', 'css/styles.css', 'js/app.js', 'js/scoring.js', 'js/formats.js', 'js/log.js', 'js/store.js', 'manifest.webmanifest', 'version.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
